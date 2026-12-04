@@ -34,6 +34,16 @@ A small macOS widget that shows how much of your Claude plan limits you have use
 
 ## Install
 
+### Homebrew
+
+```sh
+brew tap botikadar/tap
+brew trust --cask botikadar/tap/claude-usage
+brew install --cask claude-usage
+```
+
+Recent versions of Homebrew only load casks from taps you have trusted, hence the `brew trust` step. The first launch is blocked the same way as a download; see step 3 below. Update with `brew upgrade --cask claude-usage`.
+
 ### Download
 
 1. Download `ClaudeUsage-<version>-macOS.zip` from the [latest release](https://github.com/botikadar/claude-usage-widget/releases/latest). It runs on both Apple silicon and Intel Macs.
@@ -187,6 +197,8 @@ If the card is off screen, choose ✳ → Reset position & size.
 
 ## Uninstall
 
+If you installed with Homebrew: `brew uninstall --cask --zap claude-usage`. Otherwise:
+
 1. Choose ✳ → Quit Claude Usage.
 2. Run these commands:
 
@@ -206,6 +218,7 @@ To release a new version:
 1. Update `VERSION` and add an entry to `CHANGELOG.md`.
 2. Commit, then tag the commit: `git tag vX.Y.Z && git push --tags`.
 3. Run `./build.sh --package` and attach `dist/ClaudeUsage-X.Y.Z-macOS.zip` to a GitHub release for the tag, with the changelog entry and the checksum as its notes.
+4. In [botikadar/homebrew-tap](https://github.com/botikadar/homebrew-tap), set `version` and `sha256` in `Casks/claude-usage.rb` to the new version and checksum, and push.
 
 ## License
 
