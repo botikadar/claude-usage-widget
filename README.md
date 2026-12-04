@@ -88,6 +88,10 @@ Then run `/login` inside it and sign in with the other account. Open ✳ → Acc
 
 **The Account submenu**
 
+<p align="center">
+  <img src="docs/account-menu.png" alt="The ✳ menu bar menu with the Account submenu open, listing a Team account in ~/.claude and a Pro account in ~/.claude-personal, plus Show all accounts and How to add an account…" width="620">
+</p>
+
 - Each account is listed by email address and plan, for example `you@company.com · Team · ~/.claude-work`. A new account shows its folder name until its email has been looked up.
 - Picking an account makes the card show it. Your choice is remembered.
 - **Show all accounts** stacks every account on the card, each with its email and plan above its bars. It is off by default; picking a single account turns it off again.
