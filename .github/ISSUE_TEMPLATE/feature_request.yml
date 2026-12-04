@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest an idea or improvement
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the idea! A short description of the problem you're trying to solve helps more than a finished design.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The situation or problem, in your own words.
+      placeholder: I'd like to see when I'm about to hit a limit without looking at the card…
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could the widget help?
+      description: What you imagine it doing. Rough is fine.
+      placeholder: A notification at 80% of the session limit.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything else?
+      description: Workarounds you use today, similar apps that do it well, screenshots or sketches.

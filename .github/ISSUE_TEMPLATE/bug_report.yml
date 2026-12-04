@@ -1,0 +1,70 @@
+name: Bug report
+description: Something isn't working as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this! First, check [Troubleshooting](https://github.com/botikadar/claude-usage-widget#-troubleshooting) in the README; the card's message often says what to do.
+
+        **Please don't paste tokens or Keychain contents.** Blur email addresses in screenshots if you'd rather keep them private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect to see instead?
+      placeholder: The card says "Request failed (500)" after I switched accounts…
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ✳ → Account
+        2. Pick the second account
+        3. …
+  - type: input
+    id: card-message
+    attributes:
+      label: What does the card say?
+      description: Copy the message shown on the card, if any.
+      placeholder: Login expired
+  - type: input
+    id: version
+    attributes:
+      label: Claude Usage version
+      description: The grey "Claude Usage x.y.z" line in the ✳ menu.
+      placeholder: "1.2.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: macOS 15.2
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - Homebrew
+        - Downloaded the release zip
+        - Built from source
+    validations:
+      required: true
+  - type: dropdown
+    id: accounts
+    attributes:
+      label: How many Claude Code accounts do you use?
+      options:
+        - One
+        - Several, showing one at a time
+        - Several, with "Show all accounts" on
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Drag an image of the card or menu here, if it helps.
