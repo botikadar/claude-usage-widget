@@ -1,6 +1,6 @@
 # Claude Usage Widget
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![macOS 12+](https://img.shields.io/badge/macOS-12%2B-lightgrey)
+![Version](https://img.shields.io/badge/version-1.1.0-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![macOS 12+](https://img.shields.io/badge/macOS-12%2B-lightgrey)
 
 A small macOS widget that shows how much of your Claude plan limits you have used. It is a floating card that stays above your other windows, so you can check your usage at a glance without opening `/usage` in Claude Code.
 
@@ -20,6 +20,7 @@ A small macOS widget that shows how much of your Claude plan limits you have use
 - **Open at login.** Turned on automatically the first time the app runs (macOS 13 or later).
 - **Multi-monitor aware.** If the screen the card was on is disconnected, the card moves back to the main screen.
 - **Plan badge.** Shows your subscription type, such as Pro or Max, in the card's header.
+- **Multiple accounts.** Finds every account you are logged in to with Claude Code, for example a personal Max plan and a work Team plan. Pick which one the card shows from the menu bar, or turn on **Show all accounts** to stack them on one card. Stacking is off by default.
 - **Clear status messages.** The card tells you when you are not logged in, your login has expired, the endpoint is rate-limiting you, or there is no connection.
 - **No Dock icon.** The app runs as a background accessory with only the menu bar item.
 - **No dependencies.** One Swift file and a build script. No Xcode project, package manager or third-party libraries.
@@ -63,24 +64,54 @@ The first time the app reads the Keychain, macOS may ask whether it can use the 
 | Hide or show the card | ✳ → Hide card / Show card (⌘H) |
 | Lock in place (click-through) | ✳ → Lock position (⌘L) |
 | Put the card back in the top-left corner at default size | ✳ → Reset position & size |
+| Switch account | ✳ → Account → pick an account |
+| Show every account at once | ✳ → Account → Show all accounts |
+| Add an account | ✳ → Account → How to add an account… (see [Multiple accounts](#multiple-accounts)) |
 | Start with macOS | ✳ → Open at login |
-| See the installed version | ✳ → the grey "Claude Usage 1.0.0" line above Quit |
+| See the installed version | ✳ → the grey "Claude Usage 1.1.0" line above Quit |
 | Quit | ✳ → Quit Claude Usage (⌘Q) |
 
 While the card is locked, the resize grip is hidden and the card ignores the mouse. Unlock it from the menu bar to move it again.
 
+## Multiple accounts
+
+Claude Code keeps one login per **config folder**. The default folder is `~/.claude`; you choose another by setting `CLAUDE_CONFIG_DIR` when you start Claude Code. Each folder's login is saved in its own Keychain item, and the widget lists all of them.
+
+To add a second account, for example your work account:
+
+```sh
+CLAUDE_CONFIG_DIR=~/.claude-work claude
+```
+
+Then run `/login` inside it and sign in with the other account. Open ✳ → Account and the new account is listed. Use that same command whenever you want to work as that account; your usual `claude` keeps using `~/.claude`.
+
+**The Account submenu**
+
+- Each account is listed by email address and plan, for example `you@company.com · Team · ~/.claude-work`. A new account shows its folder name until its email has been looked up.
+- Picking an account makes the card show it. Your choice is remembered.
+- **Show all accounts** stacks every account on the card, each with its email and plan above its bars. It is off by default; picking a single account turns it off again.
+- When more than one account exists, the card shows the email of the account it is displaying under its title.
+
+**Things to know**
+
+- Name extra folders `~/.claude-something` so the menu can show the folder name. Accounts in other folders are labelled `Login <code>` until their email is known.
+- Claude Code renews an account's login only while you use that account. An account you have not used for a while shows **Login expired** until you run a command in its folder again. The widget never renews logins itself: a renewed login replaces the old one, and doing that behind Claude Code's back could log you out there.
+- Running `/login` with a different account in the same folder replaces that folder's account. The widget notices and updates the name.
+- With **Show all accounts** on, each account is refreshed separately every 5 minutes.
+
 ## How it works
 
-1. **Reads your login.** Claude Code stores its OAuth login in the macOS Keychain under the service name `Claude Code-credentials`. The app reads that item with the built-in `security` tool and takes the access token and your subscription type from it.
-2. **Asks for your usage.** It sends the token to `https://api.anthropic.com/api/oauth/usage`, the same endpoint Claude Code's `/usage` screen uses.
-3. **Shows the result.** Each usage window in the response becomes a row with its percentage used and its reset time. The 5-hour session is shown first and the weekly windows follow.
-4. **Repeats.** It refreshes every 5 minutes and updates the "resets in …" text every minute in between.
+1. **Finds your logins.** Claude Code stores its OAuth login in the macOS Keychain under the service name `Claude Code-credentials`, or `Claude Code-credentials-<8 characters>` for a folder set with `CLAUDE_CONFIG_DIR` (the characters come from a SHA-256 hash of the folder's path). The app lists those items by name only, which needs no Keychain access, and matches the hashes back to `~/.claude*` folders in your home folder.
+1. **Reads a login.** For the account it is showing, the app reads that item with the built-in `security` tool and takes the access token and your subscription type from it. The first time it sees an account, it also asks `https://api.anthropic.com/api/oauth/profile` for the account's email and organization name, and saves them for the menu.
+1. **Asks for your usage.** It sends the token to `https://api.anthropic.com/api/oauth/usage`, the same endpoint Claude Code's `/usage` screen uses.
+1. **Shows the result.** Each usage window in the response becomes a row with its percentage used and its reset time. The 5-hour session is shown first and the weekly windows follow.
+1. **Repeats.** It refreshes every 5 minutes and updates the "resets in …" text every minute in between.
 
 The app never refreshes or changes your login. When the token expires, the card says so. Run any command in Claude Code to renew the token, and the card picks it up on its next refresh.
 
 ### Where settings are stored
 
-The card's position, size, and lock state are stored in the app's user defaults (`local.claude-usage`). To clear them:
+The card's position, size, lock state, chosen account, the **Show all accounts** setting, and each account's email, organization and plan are stored in the app's user defaults (`local.claude-usage`). To clear them:
 
 ```sh
 defaults delete local.claude-usage
@@ -100,8 +131,9 @@ The settings are constants at the top of `claude-usage.swift`. Edit them and run
 
 ## Privacy
 
-- Your token is only sent to `api.anthropic.com`.
-- The app does not store the token, write it to disk or log it. It reads the token from the Keychain on every refresh.
+- Your tokens are only sent to `api.anthropic.com`.
+- The app does not store tokens, write them to disk or log them. It reads them from the Keychain on every refresh.
+- It saves each account's email address, organization name and plan in its user defaults, so the menu can name accounts without asking again.
 - The app collects no analytics and has no other network traffic.
 
 ## Troubleshooting
@@ -110,7 +142,7 @@ The settings are constants at the top of `claude-usage.swift`. Edit them and run
 | --- | --- |
 | **Not logged in** | Install Claude Code and run `claude` once to log in. |
 | **No token** | The Keychain item exists but holds no token. Log in to Claude Code again. |
-| **Login expired** | Run any command in Claude Code to renew the token. The card picks it up on its next refresh. |
+| **Login expired** | Run any command in Claude Code with that account (in its config folder) to renew the token. The card picks it up on its next refresh. |
 | **Rate limited** | The endpoint asked the app to slow down. It retries on the next refresh. |
 | **Request failed** | Check your internet connection. The message includes the error or HTTP status. |
 | **No usage windows reported** | The endpoint answered but returned no limits for your account. |

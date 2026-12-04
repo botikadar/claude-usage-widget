@@ -2,6 +2,13 @@
 
 All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.1.0] - 2026-12-04
+
+- Account submenu: lists every Claude Code login (one per config folder) by email and plan, and lets you pick which one the card shows
+- "Show all accounts" option to stack every account on the card (off by default)
+- Card shows the account's email under its title when you have more than one account
+- "How to add an account…" help with a command to copy
+
 ## [1.0.0] - 2026-12-04
 
 First release.

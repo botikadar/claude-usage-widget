@@ -10,10 +10,16 @@
 // hide, lock it in place (clicks then pass through it), reset position & size,
 // turn "Open at login" on or off, or quit.
 // Drag the bottom-right corner to resize it.
+//
+// Accounts: Claude Code keeps one login per config folder (~/.claude by default, or
+// whatever CLAUDE_CONFIG_DIR points to), each in its own Keychain item. The menu bar's
+// Account submenu lists them all; pick one, or turn on "Show all accounts" to stack them.
 
 import Cocoa
 import SwiftUI
 import ServiceManagement
+import Security
+import CryptoKit
 
 // ---- Settings -------------------------------------------------------------
 let refreshMinutes: Double = 5      // don't go much lower; the endpoint is rate-limited
@@ -22,6 +28,8 @@ let marginTop: CGFloat = 40         // ... and from the top (clears the menu bar
 let cardWidth: CGFloat = 260
 let cardOpacity: Double = 0.80      // background darkness, 0...1
 // ---------------------------------------------------------------------------
+
+let defaults = UserDefaults.standard
 
 struct UsageRow: Identifiable {
     let id: String
@@ -67,10 +75,57 @@ func formatReset(_ d: Date?) -> String {
     return "resets " + f.string(from: d)
 }
 
-func readCredentials() -> [String: Any]? {
+// ---- Accounts --------------------------------------------------------------
+// Claude Code names the Keychain item "Claude Code-credentials" for ~/.claude, and
+// "Claude Code-credentials-<first 8 hex of sha256(folder path)>" for a CLAUDE_CONFIG_DIR folder.
+let baseService = "Claude Code-credentials"
+
+func isCredentialService(_ s: String) -> Bool {
+    s == baseService || s.range(of: "^Claude Code-credentials-[0-9a-f]{8}$", options: .regularExpression) != nil
+}
+
+// Lists the Keychain items' names only: reading attributes never touches the token
+// and never shows a Keychain prompt.
+func discoverAccounts() -> [String] {
+    let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecMatchLimit as String: kSecMatchLimitAll,
+        kSecReturnAttributes as String: true,
+    ]
+    var out: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
+          let items = out as? [[String: Any]] else { return [] }
+    let names = Set(items.compactMap { $0[kSecAttrService as String] as? String }.filter(isCredentialService))
+    return names.sorted { a, b in
+        if a == baseService { return true }
+        if b == baseService { return false }
+        return a < b
+    }
+}
+
+// Matches hashed Keychain names back to config folders in your home folder whose
+// name starts with ".claude", e.g. ~/.claude-work. Others show as "Login <hash>".
+func folderLabels() -> [String: String] {
+    var map = [baseService: "~/.claude"]
+    let fm = FileManager.default
+    let home = fm.homeDirectoryForCurrentUser.path
+    for name in (try? fm.contentsOfDirectory(atPath: home)) ?? [] where name.hasPrefix(".claude") {
+        let path = (home as NSString).appendingPathComponent(name)
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else { continue }
+        for form in [path, path + "/"] {   // CLAUDE_CONFIG_DIR is hashed exactly as typed
+            let digest = SHA256.hash(data: Data(form.precomposedStringWithCanonicalMapping.utf8))
+            let hex = digest.map { String(format: "%02x", $0) }.joined().prefix(8)
+            map["\(baseService)-\(hex)"] = "~/" + name
+        }
+    }
+    return map
+}
+
+func readCredentials(_ service: String) -> [String: Any]? {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-    p.arguments = ["find-generic-password", "-s", "Claude Code-credentials", "-w"]
+    p.arguments = ["find-generic-password", "-s", service, "-w"]
     let out = Pipe()
     p.standardOutput = out
     p.standardError = Pipe()
@@ -83,91 +138,201 @@ func readCredentials() -> [String: Any]? {
     return obj["claudeAiOauth"] as? [String: Any]
 }
 
+func apiRequest(_ path: String, token: String) -> URLRequest {
+    var req = URLRequest(url: URL(string: "https://api.anthropic.com" + path)!, timeoutInterval: 15)
+    req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    req.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
+    req.setValue("application/json", forHTTPHeaderField: "Accept")
+    return req
+}
+
+// One account's section of the card.
+struct AccountCard: Identifiable {
+    let id: String              // Keychain service name
+    var plan = ""
+    var rows: [UsageRow] = []
+    var messageTitle: String? = "Loading…"
+    var messageText = ""
+    var updated: Date?
+}
+
+// Reads one account's login and asks for its usage. Calls back on a background queue
+// with the card and, when the login could be read, its credentials.
+func fetchUsage(_ service: String, done: @escaping (AccountCard, [String: Any]?) -> Void) {
+    func fail(_ title: String, _ text: String, plan: String = "", creds: [String: Any]? = nil) {
+        done(AccountCard(id: service, plan: plan, messageTitle: title, messageText: text), creds)
+    }
+    guard let creds = readCredentials(service) else {
+        fail("Not logged in",
+             "No Claude Code login found in Keychain. Install Claude Code and run `claude` once to log in.")
+        return
+    }
+    guard let token = creds["accessToken"] as? String, !token.isEmpty else {
+        fail("No token", "Found the Keychain entry but no access token. Log in to Claude Code again.")
+        return
+    }
+    let plan = (creds["subscriptionType"] as? String) ?? ""
+    let expiresAt = (creds["expiresAt"] as? NSNumber)?.doubleValue ?? 0
+
+    URLSession.shared.dataTask(with: apiRequest("/api/oauth/usage", token: token)) { data, resp, err in
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        if code == 401 || (expiresAt > 0 && expiresAt < nowMs && code != 200) {
+            fail("Login expired",
+                 "Run any command in Claude Code with this account to refresh the token; this card picks it up on its next update.",
+                 plan: plan, creds: creds)
+            return
+        }
+        if code == 429 {
+            fail("Rate limited", "Will try again in \(Int(refreshMinutes)) min.", plan: plan, creds: creds)
+            return
+        }
+        guard code == 200, let data = data,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            let detail = err?.localizedDescription
+                ?? String(data: data ?? Data(), encoding: .utf8).map { String($0.prefix(160)) }
+                ?? ""
+            fail("Request failed (\(code == 0 ? "no connection" : String(code)))", detail, plan: plan, creds: creds)
+            return
+        }
+
+        var rows: [UsageRow] = []
+        for (key, value) in obj {
+            guard let w = value as? [String: Any],
+                  let pct = (w["utilization"] as? NSNumber)?.doubleValue else { continue }
+            let resets = (w["resets_at"] as? String).flatMap(parseDate)
+            rows.append(UsageRow(id: key, label: prettyKey(key), pct: pct, resetsAt: resets))
+        }
+        rows.sort { a, b in
+            if a.id == "five_hour" { return true }
+            if b.id == "five_hour" { return false }
+            return a.id < b.id
+        }
+        done(AccountCard(id: service, plan: plan, rows: rows,
+                         messageTitle: rows.isEmpty ? "No usage windows reported" : nil,
+                         messageText: "", updated: Date()), creds)
+    }.resume()
+}
+
 final class Model: ObservableObject {
-    @Published var plan = ""
-    @Published var rows: [UsageRow] = []
-    @Published var messageTitle: String? = "Loading…"
-    @Published var messageText = ""
-    @Published var updated: Date?
+    @Published var cards: [AccountCard] = []
+    @Published var accounts: [String] = []
+    // Per Keychain item: "uuid", "plan", "email", "org". Saved so names show at once.
+    @Published var info: [String: [String: String]] =
+        defaults.dictionary(forKey: "accountInfo") as? [String: [String: String]] ?? [:]
     @Published var scale: CGFloat = 1
     @Published var showGrip = true
+    var folders: [String: String] = [:]
     var onUpdate: (() -> Void)?
+    private var cache: [String: AccountCard] = [:]
+    private var profileInFlight: Set<String> = []
 
-    private func show(_ title: String, _ text: String, plan: String = "") {
-        DispatchQueue.main.async {
-            if !plan.isEmpty { self.plan = plan }
-            self.messageTitle = title
-            self.messageText = text
-            self.onUpdate?()
+    var stacked: Bool {
+        get { defaults.bool(forKey: "stackAccounts") }
+        set { defaults.set(newValue, forKey: "stackAccounts") }
+    }
+
+    // The chosen account, or ~/.claude's (else the first) if that one is gone.
+    var selected: String {
+        get {
+            let saved = defaults.string(forKey: "account") ?? baseService
+            if accounts.isEmpty || accounts.contains(saved) { return accounts.isEmpty ? baseService : saved }
+            return accounts.contains(baseService) ? baseService : accounts[0]
         }
+        set { defaults.set(newValue, forKey: "account") }
+    }
+
+    var showNames: Bool { accounts.count > 1 }
+
+    func name(_ s: String) -> String {
+        if let e = info[s]?["email"], !e.isEmpty { return e }
+        if let f = folders[s] { return f }
+        return "Login " + s.dropFirst(baseService.count + 1)
+    }
+
+    func menuLabel(_ s: String) -> String {
+        var parts = [name(s)]
+        let email = info[s]?["email"]
+        if let e = email, let org = info[s]?["org"], !org.isEmpty,
+           accounts.filter({ info[$0]?["email"] == e }).count > 1 {
+            parts.append(org)   // same email in several organizations
+        }
+        if let p = info[s]?["plan"], !p.isEmpty { parts.append(p.capitalized) }
+        if email != nil, let f = folders[s] { parts.append(f) }
+        return parts.joined(separator: " · ")
+    }
+
+    func discover() {
+        accounts = discoverAccounts()
+        folders = folderLabels()
     }
 
     func refresh() {
-        DispatchQueue.global(qos: .utility).async {
-            guard let creds = readCredentials() else {
-                self.show("Not logged in",
-                          "No Claude Code login found in Keychain. Install Claude Code and run `claude` once to log in.")
-                return
+        discover()
+        let targets = stacked && !accounts.isEmpty ? accounts : [selected]
+        cards = targets.map { cache[$0] ?? AccountCard(id: $0) }
+        onUpdate?()
+        for service in targets {
+            DispatchQueue.global(qos: .utility).async {
+                fetchUsage(service) { card, creds in
+                    DispatchQueue.main.async {
+                        self.cache[service] = card
+                        if let i = self.cards.firstIndex(where: { $0.id == service }) { self.cards[i] = card }
+                        if let creds = creds { self.remember(service, creds) }
+                        self.onUpdate?()
+                    }
+                }
             }
-            guard let token = creds["accessToken"] as? String, !token.isEmpty else {
-                self.show("No token", "Found the Keychain entry but no access token. Log in to Claude Code again.")
-                return
-            }
-            let plan = (creds["subscriptionType"] as? String) ?? ""
-            let expiresAt = (creds["expiresAt"] as? NSNumber)?.doubleValue ?? 0
-
-            var req = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!,
-                                 timeoutInterval: 15)
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            req.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
-            req.setValue("application/json", forHTTPHeaderField: "Accept")
-
-            URLSession.shared.dataTask(with: req) { data, resp, err in
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                let nowMs = Date().timeIntervalSince1970 * 1000
-                if code == 401 || (expiresAt > 0 && expiresAt < nowMs && code != 200) {
-                    self.show("Login expired",
-                              "Run any command in Claude Code to refresh the token; this card picks it up on its next update.",
-                              plan: plan)
-                    return
-                }
-                if code == 429 {
-                    self.show("Rate limited", "Will try again in \(Int(refreshMinutes)) min.", plan: plan)
-                    return
-                }
-                guard code == 200, let data = data,
-                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-                else {
-                    let detail = err?.localizedDescription
-                        ?? String(data: data ?? Data(), encoding: .utf8).map { String($0.prefix(160)) }
-                        ?? ""
-                    self.show("Request failed (\(code == 0 ? "no connection" : String(code)))", detail, plan: plan)
-                    return
-                }
-
-                var rows: [UsageRow] = []
-                for (key, value) in obj {
-                    guard let w = value as? [String: Any],
-                          let pct = (w["utilization"] as? NSNumber)?.doubleValue else { continue }
-                    let resets = (w["resets_at"] as? String).flatMap(parseDate)
-                    rows.append(UsageRow(id: key, label: prettyKey(key), pct: pct, resetsAt: resets))
-                }
-                rows.sort { a, b in
-                    if a.id == "five_hour" { return true }
-                    if b.id == "five_hour" { return false }
-                    return a.id < b.id
-                }
-
-                DispatchQueue.main.async {
-                    self.plan = plan
-                    self.rows = rows
-                    self.messageTitle = rows.isEmpty ? "No usage windows reported" : nil
-                    self.messageText = ""
-                    self.updated = Date()
-                    self.onUpdate?()
-                }
-            }.resume()
         }
+    }
+
+    // Reads plan and account details for accounts the menu has no name for yet.
+    func loadMissingInfo() {
+        for service in accounts where info[service] == nil {
+            DispatchQueue.global(qos: .utility).async {
+                guard let creds = readCredentials(service) else { return }
+                DispatchQueue.main.async { self.remember(service, creds) }
+            }
+        }
+    }
+
+    // Main queue only.
+    private func remember(_ service: String, _ creds: [String: Any]) {
+        let uuid = (creds["accountUuid"] as? String) ?? ""
+        var entry = info[service] ?? [:]
+        if entry["uuid"] != uuid {          // a different account logged in to this folder
+            entry["email"] = nil
+            entry["org"] = nil
+        }
+        entry["uuid"] = uuid
+        entry["plan"] = (creds["subscriptionType"] as? String) ?? ""
+        info[service] = entry
+        defaults.set(info, forKey: "accountInfo")
+        if entry["email"] == nil, let token = creds["accessToken"] as? String, !token.isEmpty {
+            fetchProfile(service, token: token)
+        }
+    }
+
+    // Asks for the account's email and organization once; the result is saved.
+    private func fetchProfile(_ service: String, token: String) {
+        guard !profileInFlight.contains(service) else { return }
+        profileInFlight.insert(service)
+        URLSession.shared.dataTask(with: apiRequest("/api/oauth/profile", token: token)) { data, resp, _ in
+            let ok = (resp as? HTTPURLResponse)?.statusCode == 200
+            let obj = ok ? data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } : nil
+            let email = (obj?["account"] as? [String: Any])?["email"] as? String
+            let org = (obj?["organization"] as? [String: Any])?["name"] as? String
+            DispatchQueue.main.async {
+                self.profileInFlight.remove(service)
+                guard let email = email, var entry = self.info[service] else { return }
+                entry["email"] = email
+                entry["org"] = org ?? ""
+                self.info[service] = entry
+                defaults.set(self.info, forKey: "accountInfo")
+                self.onUpdate?()
+            }
+        }.resume()
     }
 }
 
@@ -201,34 +366,71 @@ struct RowView: View {
     }
 }
 
+struct AccountSection: View {
+    let card: AccountCard
+    let s: CGFloat
+    var body: some View {
+        if let title = card.messageTitle {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).fontWeight(.medium).padding(.bottom, 4 * s)
+                if !card.messageText.isEmpty {
+                    Text(card.messageText).opacity(0.7).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.bottom, 10 * s)
+        } else {
+            ForEach(card.rows) { RowView(row: $0, s: s) }
+        }
+    }
+}
+
 struct CardView: View {
     @ObservedObject var model: Model
     var body: some View {
         let s = model.scale
+        let stacked = model.cards.count > 1
+        let single = stacked ? nil : model.cards.first
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 (Text("✳").foregroundColor(Color(red: 0.85, green: 0.47, blue: 0.34)) + Text(" Claude usage"))
                     .font(.system(size: 13 * s, weight: .semibold))
                 Spacer()
-                if !model.plan.isEmpty {
-                    Text(model.plan.uppercased()).font(.system(size: 10 * s)).opacity(0.6)
+                if let c = single, !c.plan.isEmpty {
+                    Text(c.plan.uppercased()).font(.system(size: 10 * s)).opacity(0.6)
                 }
             }
-            .padding(.bottom, 10 * s)
+            .padding(.bottom, (single != nil && model.showNames ? 2 : 10) * s)
 
-            if let title = model.messageTitle {
-                Text(title).fontWeight(.medium).padding(.bottom, 4 * s)
-                if !model.messageText.isEmpty {
-                    Text(model.messageText).opacity(0.7).fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                ForEach(model.rows) { RowView(row: $0, s: s) }
-                if let u = model.updated {
-                    HStack {
-                        Spacer()
-                        Text("updated " + DateFormatter.localizedString(from: u, dateStyle: .none, timeStyle: .short))
-                            .font(.system(size: 10 * s)).opacity(0.4)
+            if let c = single, model.showNames {
+                Text(model.name(c.id))
+                    .font(.system(size: 10 * s)).opacity(0.6)
+                    .lineLimit(1).truncationMode(.middle)
+                    .padding(.bottom, 10 * s)
+            }
+
+            ForEach(Array(model.cards.enumerated()), id: \.element.id) { i, c in
+                if stacked {
+                    if i > 0 {
+                        Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1).padding(.bottom, 10 * s)
                     }
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(model.name(c.id)).fontWeight(.semibold)
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        if !c.plan.isEmpty {
+                            Text(c.plan.uppercased()).font(.system(size: 10 * s)).opacity(0.6)
+                        }
+                    }
+                    .padding(.bottom, 8 * s)
+                }
+                AccountSection(card: c, s: s)
+            }
+
+            if let u = model.cards.compactMap({ $0.updated }).max() {
+                HStack {
+                    Spacer()
+                    Text("updated " + DateFormatter.localizedString(from: u, dateStyle: .none, timeStyle: .short))
+                        .font(.system(size: 10 * s)).opacity(0.4)
                 }
             }
         }
@@ -255,6 +457,7 @@ struct CardView: View {
     }
 }
 
+// ---- Card window ----------------------------------------------------------
 // Transparent layer over the card: drag anywhere to move it, drag the
 // bottom-right corner to resize it.
 let gripSize: CGFloat = 22
@@ -295,9 +498,7 @@ final class DragView: NSView {
     }
 }
 
-let defaults = UserDefaults.standard
-
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     let model = Model()
     var panel: NSPanel!
     var hosting: NSHostingView<CardView>!
@@ -306,6 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var toggleItem: NSMenuItem!
     var lockItem: NSMenuItem!
     var loginItem: NSMenuItem!
+    var accountMenu: NSMenu!
     var timers: [Timer] = []
     var locked: Bool {
         get { defaults.bool(forKey: "locked") }
@@ -355,6 +557,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(NSMenuItem(title: "Refresh now", action: #selector(refreshNow), keyEquivalent: "r"))
         toggleItem = NSMenuItem(title: "Hide card", action: #selector(toggleCard), keyEquivalent: "h")
         menu.addItem(toggleItem)
+        menu.addItem(.separator())
+        let accountItem = NSMenuItem(title: "Account", action: nil, keyEquivalent: "")
+        accountMenu = NSMenu()
+        accountMenu.delegate = self
+        accountItem.submenu = accountMenu
+        menu.addItem(accountItem)
         menu.addItem(.separator())
         lockItem = NSMenuItem(title: "Lock position (click-through)", action: #selector(toggleLock), keyEquivalent: "l")
         menu.addItem(lockItem)
@@ -470,6 +678,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 SMAppService.openSystemSettingsLoginItems()
             }
             updateLoginItem()
+        }
+    }
+
+    // Account submenu, rebuilt each time it opens so new logins show up.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === accountMenu else { return }
+        model.discover()
+        model.loadMissingInfo()
+        menu.removeAllItems()
+        if model.accounts.isEmpty {
+            let none = NSMenuItem(title: "No Claude Code logins found", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+        for service in model.accounts {
+            let item = NSMenuItem(title: model.menuLabel(service), action: #selector(chooseAccount(_:)), keyEquivalent: "")
+            item.representedObject = service
+            item.target = self
+            item.state = (model.stacked || service == model.selected) ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let all = NSMenuItem(title: "Show all accounts", action: #selector(toggleStacked), keyEquivalent: "")
+        all.target = self
+        all.state = model.stacked ? .on : .off
+        menu.addItem(all)
+        menu.addItem(.separator())
+        let add = NSMenuItem(title: "How to add an account…", action: #selector(showAddAccountHelp), keyEquivalent: "")
+        add.target = self
+        menu.addItem(add)
+    }
+
+    @objc func chooseAccount(_ sender: NSMenuItem) {
+        guard let service = sender.representedObject as? String else { return }
+        model.selected = service
+        model.stacked = false
+        model.refresh()
+    }
+
+    @objc func toggleStacked() {
+        model.stacked.toggle()
+        model.refresh()
+    }
+
+    @objc func showAddAccountHelp() {
+        let command = "CLAUDE_CONFIG_DIR=~/.claude-work claude"
+        let alert = NSAlert()
+        alert.messageText = "Add another account"
+        alert.informativeText = """
+            Claude Usage lists every account you are logged in to with Claude Code. \
+            Claude Code keeps one login per config folder, so log in to the other account \
+            from a second folder:
+
+            \(command)
+
+            Then run /login inside it. The account appears in this menu next time you open it. \
+            Name the folder ~/.claude-something so this menu can show its folder name.
+            """
+        alert.addButton(withTitle: "Copy Command")
+        alert.addButton(withTitle: "Close")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(command, forType: .string)
         }
     }
 
