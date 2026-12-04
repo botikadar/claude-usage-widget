@@ -1,6 +1,6 @@
 # Claude Usage Widget
 
-![Version](https://img.shields.io/badge/version-1.1.0-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![macOS 12+](https://img.shields.io/badge/macOS-12%2B-lightgrey)
+![Version](https://img.shields.io/badge/version-1.2.0-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![macOS 12+](https://img.shields.io/badge/macOS-12%2B-lightgrey)
 
 A small macOS widget that shows how much of your Claude plan limits you have used. It is a floating card that stays above your other windows, so you can check your usage at a glance without opening `/usage` in Claude Code.
 
@@ -88,7 +88,7 @@ The first time the app reads the Keychain, macOS may ask whether it can use the 
 | Show every account at once | ✳ → Account → Show all accounts |
 | Add an account | ✳ → Account → How to add an account… (see [Multiple accounts](#multiple-accounts)) |
 | Start with macOS | ✳ → Open at login |
-| See the installed version | ✳ → the grey "Claude Usage 1.1.0" line above Quit |
+| See the installed version | ✳ → the grey "Claude Usage 1.2.0" line above Quit |
 | Open this page for help | ✳ → Help on GitHub… |
 | Quit | ✳ → Quit Claude Usage (⌘Q) |
 
