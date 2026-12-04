@@ -1,5 +1,7 @@
 # Claude Usage Widget
 
+![Version](https://img.shields.io/badge/version-1.0.0-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![macOS 12+](https://img.shields.io/badge/macOS-12%2B-lightgrey)
+
 A small macOS widget that shows how much of your Claude plan limits you have used. It is a floating card that stays above your other windows, so you can check your usage at a glance without opening `/usage` in Claude Code.
 
 ```
@@ -69,6 +71,7 @@ The first time the app reads the Keychain, macOS may ask whether it can use the 
 | Lock in place (click-through) | ✳ → Lock position (⌘L) |
 | Put the card back in the top-left corner at default size | ✳ → Reset position & size |
 | Start with macOS | ✳ → Open at login |
+| See the installed version | ✳ → the grey "Claude Usage 1.0.0" line above Quit |
 | Quit | ✳ → Quit Claude Usage (⌘Q) |
 
 While the card is locked, the resize grip is hidden and the card ignores the mouse. Unlock it from the menu bar to move it again.
@@ -132,6 +135,19 @@ defaults delete local.claude-usage
 ```
 
 If "Open at login" was on, also remove the app from System Settings → General → Login Items.
+
+## Versioning
+
+The current version is in the [`VERSION`](VERSION) file. `build.sh` writes it into the app's `Info.plist`, and the app shows it in the menu bar menu. Releases are tagged in git as `vX.Y.Z` and follow [Semantic Versioning](https://semver.org). See [`CHANGELOG.md`](CHANGELOG.md) for what changed in each version.
+
+To release a new version:
+
+1. Update `VERSION` and add an entry to `CHANGELOG.md`.
+2. Commit, then tag the commit: `git tag vX.Y.Z && git push --tags`.
+
+## License
+
+Released under the [MIT License](LICENSE).
 
 ## Disclaimer
 
