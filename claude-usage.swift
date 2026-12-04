@@ -27,6 +27,7 @@ let marginLeft: CGFloat = 24        // starting position (and "Reset position"):
 let marginTop: CGFloat = 40         // ... and from the top (clears the menu bar)
 let cardWidth: CGFloat = 260
 let cardOpacity: Double = 0.80      // background darkness, 0...1
+let repoURL = URL(string: "https://github.com/botikadar/claude-usage-widget")!
 let profileRefreshHours: Double = 6 // how often to re-read each account's email and subscription details
 // ---------------------------------------------------------------------------
 
@@ -615,6 +616,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let versionItem = NSMenuItem(title: "Claude Usage \(version)", action: nil, keyEquivalent: "")
         versionItem.isEnabled = false
         menu.addItem(versionItem)
+        menu.addItem(NSMenuItem(title: "Help on GitHub…", action: #selector(openHelp), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Quit Claude Usage", action: #selector(quit), keyEquivalent: "q"))
         for item in menu.items { item.target = self }
         statusItem.menu = menu
@@ -785,6 +787,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    @objc func openHelp() { NSWorkspace.shared.open(repoURL) }
     @objc func screensChanged() { layoutPanel() }
     @objc func refreshNow() { model.refresh() }
     @objc func quit() { NSApp.terminate(nil) }

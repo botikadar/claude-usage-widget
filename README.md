@@ -89,6 +89,7 @@ The first time the app reads the Keychain, macOS may ask whether it can use the 
 | Add an account | ✳ → Account → How to add an account… (see [Multiple accounts](#multiple-accounts)) |
 | Start with macOS | ✳ → Open at login |
 | See the installed version | ✳ → the grey "Claude Usage 1.1.0" line above Quit |
+| Open this page for help | ✳ → Help on GitHub… |
 | Quit | ✳ → Quit Claude Usage (⌘Q) |
 
 While the card is locked, the resize grip is hidden and the card ignores the mouse. Unlock it from the menu bar to move it again.

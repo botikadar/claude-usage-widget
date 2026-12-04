@@ -2,6 +2,10 @@
 
 All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- "Help on GitHub…" menu item that opens this project's page
+
 ## [1.1.0] - 2026-12-04
 
 - Account submenu: lists every Claude Code login (one per config folder) by email and plan, and lets you pick which one the card shows
