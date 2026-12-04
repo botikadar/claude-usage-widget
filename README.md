@@ -215,10 +215,11 @@ The current version is in the [`VERSION`](VERSION) file. `build.sh` writes it in
 
 To release a new version:
 
-1. Update `VERSION` and add an entry to `CHANGELOG.md`.
-2. Commit, then tag the commit: `git tag vX.Y.Z && git push --tags`.
-3. Run `./build.sh --package` and attach `dist/ClaudeUsage-X.Y.Z-macOS.zip` to a GitHub release for the tag, with the changelog entry and the checksum as its notes.
-4. In [botikadar/homebrew-tap](https://github.com/botikadar/homebrew-tap), set `version` and `sha256` in `Casks/claude-usage.rb` to the new version and checksum, and push.
+1. Set the new version in `VERSION` and add a `## [X.Y.Z] - date` entry to `CHANGELOG.md`. Commit and push.
+2. Run `./release.sh --dry-run` to check everything is ready and preview the release notes and cask change.
+3. Run `./release.sh`.
+
+`release.sh` builds the universal zip, tags `vX.Y.Z`, and creates the GitHub release with the zip, its checksum and the changelog entry as notes. Then it checks the uploaded zip's checksum. Finally it updates the cask in [botikadar/homebrew-tap](https://github.com/botikadar/homebrew-tap), raises the tap's patch version, and tags and releases the tap. It needs the GitHub CLI logged in with push access to both repos, and the tap cloned next to this repo (or `TAP_DIR` set to it).
 
 ## License
 
