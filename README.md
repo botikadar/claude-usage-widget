@@ -4,16 +4,9 @@
 
 A small macOS widget that shows how much of your Claude plan limits you have used. It is a floating card that stays above your other windows, so you can check your usage at a glance without opening `/usage` in Claude Code.
 
-```
-✳ Claude usage                  MAX
-Session · 5h                    42%
-███████████░░░░░░░░░░░░░░░░░░░░░░░
-resets in 2h 17m
-Week · all models               18%
-████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
-resets Mon 09:00
-                       updated 14:32
-```
+<p align="center">
+  <img src="docs/screenshot.png" alt="The Claude Usage card floating over the desktop, showing 5% of the 5-hour session and 28% of the weekly limit used, with reset times" width="420">
+</p>
 
 ## Features
 
