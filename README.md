@@ -28,11 +28,28 @@ A small macOS widget that shows how much of your Claude plan limits you have use
 
 ## Requirements
 
-- macOS 12 or later (macOS 13 or later for "Open at login")
-- Apple's command-line tools, which provide `swiftc`: `xcode-select --install`
+- macOS 13 or later for the download; macOS 12 or later when you build it yourself ("Open at login" needs macOS 13)
+- To build it yourself: Apple's command-line tools, which provide `swiftc`: `xcode-select --install`
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code), installed and logged in with a Claude subscription (Pro or Max)
 
 ## Install
+
+### Download
+
+1. Download `ClaudeUsage-<version>-macOS.zip` from the [latest release](https://github.com/botikadar/claude-usage-widget/releases/latest). It runs on both Apple silicon and Intel Macs.
+2. Unzip it and move **Claude Usage.app** to your Applications folder.
+3. Open it. The app isn't notarized by Apple, so macOS blocks it the first time. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to the message about Claude Usage.
+
+   Or, in Terminal, clear the download flag and open it:
+
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/Claude Usage.app"
+   open "/Applications/Claude Usage.app"
+   ```
+
+Each release lists the zip's SHA-256 checksum. To check your download: `shasum -a 256 ClaudeUsage-<version>-macOS.zip`.
+
+### Build from source
 
 ```sh
 git clone https://github.com/botikadar/claude-usage-widget.git
@@ -50,6 +67,8 @@ cd claude-usage-widget
 Look for ✳ in the menu bar. The card appears in the top-left corner of the screen.
 
 Run `./build.sh` again after you change any settings or update the code.
+
+To build the downloadable zip instead, run `./build.sh --package`. It builds a universal app for Apple silicon and Intel (macOS 13 or later) into `dist/`, zips it, and writes the zip's SHA-256 checksum next to it. Nothing is installed.
 
 ### First run
 
@@ -185,6 +204,7 @@ To release a new version:
 
 1. Update `VERSION` and add an entry to `CHANGELOG.md`.
 2. Commit, then tag the commit: `git tag vX.Y.Z && git push --tags`.
+3. Run `./build.sh --package` and attach `dist/ClaudeUsage-X.Y.Z-macOS.zip` to a GitHub release for the tag, with the changelog entry and the checksum as its notes.
 
 ## License
 

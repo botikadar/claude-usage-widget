@@ -9,6 +9,8 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 - Card shows the account's email under its title when you have more than one account
 - "How to add an account…" help with a command to copy
 - Estimated renewal date ("renews ~Dec 13") at the bottom left of the card; shows the trial end or a non-active status (past due, canceled) instead when there is one
+- Downloadable universal app (Apple silicon + Intel, macOS 13+); `./build.sh --package` builds the release zip
+- `build.sh` is now executable after cloning
 
 ## [1.0.0] - 2026-12-04
 
