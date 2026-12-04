@@ -27,6 +27,7 @@ let marginLeft: CGFloat = 24        // starting position (and "Reset position"):
 let marginTop: CGFloat = 40         // ... and from the top (clears the menu bar)
 let cardWidth: CGFloat = 260
 let cardOpacity: Double = 0.80      // background darkness, 0...1
+let profileRefreshHours: Double = 6 // how often to re-read each account's email and subscription details
 // ---------------------------------------------------------------------------
 
 let defaults = UserDefaults.standard
@@ -218,7 +219,8 @@ func fetchUsage(_ service: String, done: @escaping (AccountCard, [String: Any]?)
 final class Model: ObservableObject {
     @Published var cards: [AccountCard] = []
     @Published var accounts: [String] = []
-    // Per Keychain item: "uuid", "plan", "email", "org". Saved so names show at once.
+    // Per Keychain item: "uuid", "plan", "email", "org", "subStatus", "subCreated", "trialEnds",
+    // "profiledAt". Saved so names show at once.
     @Published var info: [String: [String: String]] =
         defaults.dictionary(forKey: "accountInfo") as? [String: [String: String]] ?? [:]
     @Published var scale: CGFloat = 1
@@ -261,6 +263,29 @@ final class Model: ObservableObject {
         if let p = info[s]?["plan"], !p.isEmpty { parts.append(p.capitalized) }
         if email != nil, let f = folders[s] { parts.append(f) }
         return parts.joined(separator: " · ")
+    }
+
+    // Left side of the card's footer: trial end, an unusual status, or the estimated
+    // renewal (next monthly anniversary of the subscription's start; the API has no end date).
+    func subscriptionNote(_ s: String) -> String? {
+        let entry = info[s] ?? [:]
+        let now = Date()
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("MMMd")
+        if let t = entry["trialEnds"].flatMap(parseDate), t > now {
+            return "trial ends " + f.string(from: t)
+        }
+        if let status = entry["subStatus"], !status.isEmpty, status != "active" {
+            return status.replacingOccurrences(of: "_", with: " ")
+        }
+        guard let start = entry["subCreated"].flatMap(parseDate) else { return nil }
+        let cal = Calendar.current
+        for n in 1...1200 {   // add whole months to the start date so month-end days clamp correctly
+            if let d = cal.date(byAdding: .month, value: n, to: start), d > now {
+                return "renews ~" + f.string(from: d)
+            }
+        }
+        return nil
     }
 
     func discover() {
@@ -309,12 +334,15 @@ final class Model: ObservableObject {
         entry["plan"] = (creds["subscriptionType"] as? String) ?? ""
         info[service] = entry
         defaults.set(info, forKey: "accountInfo")
-        if entry["email"] == nil, let token = creds["accessToken"] as? String, !token.isEmpty {
+        let profiledAt = Double(entry["profiledAt"] ?? "") ?? 0
+        let stale = Date().timeIntervalSince1970 - profiledAt > profileRefreshHours * 3600
+        if entry["email"] == nil || stale, let token = creds["accessToken"] as? String, !token.isEmpty {
             fetchProfile(service, token: token)
         }
     }
 
-    // Asks for the account's email and organization once; the result is saved.
+    // Asks for the account's email, organization and subscription details; the result is
+    // saved and asked for again every few hours.
     private func fetchProfile(_ service: String, token: String) {
         guard !profileInFlight.contains(service) else { return }
         profileInFlight.insert(service)
@@ -322,12 +350,16 @@ final class Model: ObservableObject {
             let ok = (resp as? HTTPURLResponse)?.statusCode == 200
             let obj = ok ? data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } : nil
             let email = (obj?["account"] as? [String: Any])?["email"] as? String
-            let org = (obj?["organization"] as? [String: Any])?["name"] as? String
+            let orgObj = obj?["organization"] as? [String: Any]
             DispatchQueue.main.async {
                 self.profileInFlight.remove(service)
                 guard let email = email, var entry = self.info[service] else { return }
                 entry["email"] = email
-                entry["org"] = org ?? ""
+                entry["org"] = orgObj?["name"] as? String ?? ""
+                entry["subStatus"] = orgObj?["subscription_status"] as? String ?? ""
+                entry["subCreated"] = orgObj?["subscription_created_at"] as? String ?? ""
+                entry["trialEnds"] = orgObj?["claude_code_trial_ends_at"] as? String ?? ""
+                entry["profiledAt"] = String(Date().timeIntervalSince1970)
                 self.info[service] = entry
                 defaults.set(self.info, forKey: "accountInfo")
                 self.onUpdate?()
@@ -424,14 +456,22 @@ struct CardView: View {
                     .padding(.bottom, 8 * s)
                 }
                 AccountSection(card: c, s: s)
+                if stacked, let note = model.subscriptionNote(c.id) {
+                    Text(note).font(.system(size: 10 * s)).opacity(0.4).padding(.bottom, 10 * s)
+                }
             }
 
-            if let u = model.cards.compactMap({ $0.updated }).max() {
+            let note = single.flatMap { model.subscriptionNote($0.id) }
+            let updated = model.cards.compactMap({ $0.updated }).max()
+            if note != nil || updated != nil {
                 HStack {
+                    if let note = note { Text(note) }
                     Spacer()
-                    Text("updated " + DateFormatter.localizedString(from: u, dateStyle: .none, timeStyle: .short))
-                        .font(.system(size: 10 * s)).opacity(0.4)
+                    if let u = updated {
+                        Text("updated " + DateFormatter.localizedString(from: u, dateStyle: .none, timeStyle: .short))
+                    }
                 }
+                .font(.system(size: 10 * s)).opacity(0.4)
             }
         }
         .font(.system(size: 12 * s))

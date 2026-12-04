@@ -20,6 +20,7 @@ A small macOS widget that shows how much of your Claude plan limits you have use
 - **Open at login.** Turned on automatically the first time the app runs (macOS 13 or later).
 - **Multi-monitor aware.** If the screen the card was on is disconnected, the card moves back to the main screen.
 - **Plan badge.** Shows your subscription type, such as Pro or Max, in the card's header.
+- **Renewal date.** The bottom-left corner shows when the subscription is expected to renew, for example "renews ~Dec 13". If a Claude Code trial is running, or the subscription is not active (past due, canceled), that shows instead. See [Renewal date](#renewal-date) for how it is worked out.
 - **Multiple accounts.** Finds every account you are logged in to with Claude Code, for example a personal Max plan and a work Team plan. Pick which one the card shows from the menu bar, or turn on **Show all accounts** to stack them on one card. Stacking is off by default.
 - **Clear status messages.** The card tells you when you are not logged in, your login has expired, the endpoint is rate-limiting you, or there is no connection.
 - **No Dock icon.** The app runs as a background accessory with only the menu bar item.
@@ -109,9 +110,19 @@ Then run `/login` inside it and sign in with the other account. Open ✳ → Acc
 
 The app never refreshes or changes your login. When the token expires, the card says so. Run any command in Claude Code to renew the token, and the card picks it up on its next refresh.
 
+### Renewal date
+
+The API doesn't give a subscription end or renewal date. It gives the date the subscription started, its status, and the end of a Claude Code trial if there is one. The card shows, in this order of priority:
+
+1. **trial ends Dec 20** when a Claude Code trial is running.
+2. **The status** when it isn't "active", for example **past due** or **canceled**.
+3. **renews ~Dec 13** otherwise: the next monthly anniversary of the start date. The `~` marks it as an estimate. It is wrong for yearly billing, and Team or Enterprise plans can bill on a different day.
+
+These details are read once per account and again every 6 hours. With **Show all accounts** on, each account's line appears under its bars.
+
 ### Where settings are stored
 
-The card's position, size, lock state, chosen account, the **Show all accounts** setting, and each account's email, organization and plan are stored in the app's user defaults (`local.claude-usage`). To clear them:
+The card's position, size, lock state, chosen account, the **Show all accounts** setting, and each account's email, organization, plan and subscription details are stored in the app's user defaults (`local.claude-usage`). To clear them:
 
 ```sh
 defaults delete local.claude-usage
@@ -128,12 +139,13 @@ The settings are constants at the top of `claude-usage.swift`. Edit them and run
 | `marginTop` | `40` | Starting distance from the top of the screen, in points (clears the menu bar) |
 | `cardWidth` | `260` | Card width at 100% size, in points |
 | `cardOpacity` | `0.80` | Background darkness, from 0 to 1 |
+| `profileRefreshHours` | `6` | Hours between re-reading each account's email and subscription details |
 
 ## Privacy
 
 - Your tokens are only sent to `api.anthropic.com`.
 - The app does not store tokens, write them to disk or log them. It reads them from the Keychain on every refresh.
-- It saves each account's email address, organization name and plan in its user defaults, so the menu can name accounts without asking again.
+- It saves each account's email address, organization name, plan and subscription dates in its user defaults, so the menu can name accounts without asking again.
 - The app collects no analytics and has no other network traffic.
 
 ## Troubleshooting
